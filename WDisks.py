@@ -1436,15 +1436,14 @@ def get_free_mountpoint(
 
 	for char in _DRIVELETTERS:
 
-		print(char)
+		if debug:
+			print(char)
 
 		if char in ("A","B","C"):
 			continue
 
 		if char in letters_busy:
 			continue
-
-		print("taking...")
 
 		if ret_as_drive:
 			letter_free=char+":"
@@ -1472,7 +1471,7 @@ def mount_volume(
 	]
 
 	result=wsubproc(command,verbose=debug)
-	if not result==0:
+	if not result[0]==0:
 		return False
 
 	return True
