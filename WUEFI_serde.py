@@ -1123,7 +1123,8 @@ def parse_efi_EFI_LOAD_OPTION(
 		# return_sizes:bool=False,
 		skip_fixed_size_nodes:bool=False,
 		debug:bool=False
-	)->Union[list,dict]:
+	)->dict:
+	# )->Union[list,dict]:
 
 	# Parsing according to the EFI_LOAD_OPTION specification
 

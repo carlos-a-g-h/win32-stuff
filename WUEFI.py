@@ -34,15 +34,14 @@ from WUEFI_symbols import _ELO_NODE_MEDIA_FILEPATH,_ELO_NODE_END
 
 from WUtils import return_result,fix_str,is_uint32
 
-def main_CreateFwBootEntry(
+def process_CreateFwBootEntry(
 
 		# Creates a firmware boot entry using a combination of BCDEDIT commands and
 		# Windows API functions related to EFI variables
 
 		# NOTE:
-		# This function makes serveral assumptions, the most important one being
-		# that you are creating an EFI Boot entry placing an EFI file of a bootloader
-		# inside the same ESP where you have Windows's main EFI file
+		# This function DOES NOT copy the EFI file to the ESP, it only creates the
+		# firmware boot entry
 
 		# (Windows API) GetFirmwareEnvironmentVariableW
 			fun_GetFwEnVarW:Callable,
@@ -60,9 +59,9 @@ def main_CreateFwBootEntry(
 		cfg_set_path_and_desc_using_bcdedit:bool=False,
 
 		debug:bool=False,
-		detailed_output:bool=False,
+		# detailed_output:bool=False,
 
-	)->Optional[tuple]:
+	)->Mapping:
 
 	fn="main_CreateFwBootEntry()"
 
@@ -76,30 +75,25 @@ def main_CreateFwBootEntry(
 		debug=debug
 	)
 	if entry_guid is None:
-		msg="Failed to copy Windows's firmware boot entry into a new one"
-		if detailed_output:
-			return return_result(msg,prefix=fn,code=step,as_exc=debug)
-		if debug:
-			return_result(msg,code=step,prefix=fn,print_only=True)
-		return None
 
-	print(
-		fn,
-		"01 ENTRY GUID:",entry_guid,
-		"; tmp_desc:",tmp_desc
-	)
+		return {
+			"error":(
+				"Unable to copy Windows's"
+					" firmware boot entry into a new one"
+			)
+		}
 
 	# (2, 3) Get the name of the new boot entry as Boot####
 
 	step=step+1
 	boot_order=get_evar_BootOrder(fun_GetFwEnVarW)
 	if len(boot_order)==0:
-		msg="Failed to get the BootOrder"
-		if detailed_output:
-			return return_result(msg,prefix=fn,code=step,as_exc=debug,payload=[entry_guid])
-		if debug:
-			return_result(msg,code=step,prefix=fn,print_only=True)
-		return None
+
+		return {
+			"error":"Failed to get the current BootOrder",
+			"result/entry_desc":tmp_desc,
+			"result/entry_guid":entry_guid,
+		}
 
 	found=[]
 	tmp_desc_bytes=build_efi_elo_Description(tmp_desc)
@@ -120,13 +114,28 @@ def main_CreateFwBootEntry(
 			found.pop(-1)
 
 	step=step+1
+
+	if not len(found)==0:
+
+		return {
+			"error":(
+					"None of the entries found match the temporary"
+					" description"
+				),
+				"result/entry_desc":tmp_desc,
+				"result/entry_guid":entry_guid
+		}
+
 	if not len(found)==1:
-		msg="Multiple descriptions match the temporary description"
-		if detailed_output:
-			return return_result(msg,prefix=fn,code=step,as_exc=debug,payload=[entry_guid,tmp_desc])
-		if debug:
-			return_result(msg,code=step,prefix=fn,print_only=True)
-		return None
+
+		return {
+			"error":(
+					"Two or more entries have a description that"
+					" match the temporary description"
+				),
+				"result/entry_desc":tmp_desc,
+				"result/entry_guid":entry_guid
+		}
 
 	entry_name=found[0][0]
 
@@ -152,12 +161,20 @@ def main_CreateFwBootEntry(
 				filepath,
 				debug=debug
 			):
-			msg="Failed to set custom path to "+entry_guid
-			if detailed_output:
-				return return_result(msg,prefix=fn,code=step,as_exc=debug,payload=[entry_guid])
-			if debug:
-				return_result(msg,code=step,prefix=fn,print_only=True)
-			return None
+
+			return {
+				"error":"Unable to set custom path to the new entry",
+				"result/entry_desc":tmp_desc,
+				"result/entry_guid":entry_guid,
+				"result/entry_name":entry_name
+			}
+
+			# msg="Failed to set custom path to "+entry_guid
+			# if detailed_output:
+			# 	return return_result(msg,prefix=fn,code=step,as_exc=debug,payload=[entry_guid])
+			# if debug:
+			# 	return_result(msg,code=step,prefix=fn,print_only=True)
+			# return None
 
 		step=step+1
 		if not bcdedit_set(
@@ -166,12 +183,20 @@ def main_CreateFwBootEntry(
 				description,
 				debug=debug
 			):
-			msg="Failed to change the temporary description for the real description"
-			if detailed_output:
-				return return_result(msg,prefix=fn,code=step,as_exc=debug,payload=[entry_guid,entry_name])
-			if debug:
-				return_result(msg,code=step,prefix=fn,print_only=True)
-			return None
+
+			return {
+				"error":"Unable to set the real description to the new entry",
+				"result/entry_desc":tmp_desc,
+				"result/entry_guid":entry_guid,
+				"result/entry_name":entry_name
+			}
+
+			# msg="Failed to change the temporary description for the real description"
+			# if detailed_output:
+			# 	return return_result(msg,prefix=fn,code=step,as_exc=debug,payload=[entry_guid,entry_name])
+			# if debug:
+			# 	return_result(msg,code=step,prefix=fn,print_only=True)
+			# return None
 
 	# (6) Read the boot entry as raw data
 
@@ -181,27 +206,37 @@ def main_CreateFwBootEntry(
 		entry_name
 	)
 	if data_curr is None:
-		msg=f"Failed to read {entry_name} as a raw EFI variable"
-		if detailed_output:
-			return return_result(msg,prefix=fn,code=step,as_exc=debug,payload=[entry_guid,entry_name])
-		if debug:
-			return_result(msg,code=step,prefix=fn,print_only=True)
-		return None
+		return {
+			"error":"Unable to read the entry as a raw EFI variable",
+			"result/entry_guid":entry_guid,
+			"result/entry_name":entry_name
+		}
+
+		# if detailed_output:
+		# 	return return_result(msg,prefix=fn,code=step,as_exc=debug,payload=[entry_guid,entry_name])
+		# if debug:
+		# 	return_result(msg,code=step,prefix=fn,print_only=True)
+		# return None
 
 	# (7) Parse the current data of the new entry
 
 	step=step+1
-	data_curr_parsed=parse_efi_EFI_LOAD_OPTION(
+	data_curr_parsed:Mapping=parse_efi_EFI_LOAD_OPTION(
 		data_curr,
 		debug=debug
 	)
 	if len(data_curr_parsed)==0:
-		msg=f"Failed to parse {entry_name}"
-		if detailed_output:
-			return return_result(msg,prefix=fn,code=step,as_exc=debug,payload=[entry_guid,entry_name])
-		if debug:
-			return_result(msg,code=step,prefix=fn,print_only=True)
-		return None
+		return {
+			"error":"Malformed EFI_LOAD_OPTION",
+			"result/entry_guid":entry_guid,
+			"result/entry_name":entry_name
+		}
+
+		# if detailed_output:
+		# 	return return_result(msg,prefix=fn,code=step,as_exc=debug,payload=[entry_guid,entry_name])
+		# if debug:
+		# 	return_result(msg,code=step,prefix=fn,print_only=True)
+		# return None
 
 	# (8, 9, 10, 11) Grab data from the deserialized boot entry
 
@@ -223,45 +258,80 @@ def main_CreateFwBootEntry(
 				"; filepath_list_start =",data_curr_fpl_start,
 				"; filepath_list_end =",data_curr_fpl_end
 			)
-		msg=f"Failed to grab parsed data from {entry_name}"
-		if detailed_output:
-			return return_result(msg,prefix=fn,code=step,as_exc=debug,payload=[entry_guid,entry_name])
-		if debug:
-			return_result(msg,code=step,prefix=fn,print_only=True)
-		return None
+
+		return {
+			"error":"Unable to grab specific data from the entry",
+			"result/entry_guid":entry_guid,
+			"result/entry_name":entry_name
+		}
+
+		# msg=f"Failed to grab parsed data from {entry_name}"
+		# if detailed_output:
+		# 	return return_result(msg,prefix=fn,code=step,as_exc=debug,payload=[entry_guid,entry_name])
+		# if debug:
+		# 	return_result(msg,code=step,prefix=fn,print_only=True)
+		# return None
 
 	step=step+1
 	if not len(data_curr_parsed["filepath_list"])>1:
-		msg=f"The FilePathList from {entry_name} has less than two nodes"
-		if detailed_output:
-			return return_result(msg,prefix=fn,code=step,as_exc=debug,payload=[entry_guid,entry_name])
-		if debug:
-			return_result(msg,code=step,prefix=fn,print_only=True)
-		return None
+		return {
+			"error":(
+					"The FilePathList array from the"
+					" entry has less than two nodes"
+				),
+			"result/entry_guid":entry_guid,
+			"result/entry_name":entry_name
+		}
+
+		# msg=f"The FilePathList from {entry_name} has less than two nodes"
+		# if detailed_output:
+		# 	return return_result(msg,prefix=fn,code=step,as_exc=debug,payload=[entry_guid,entry_name])
+		# if debug:
+		# 	return_result(msg,code=step,prefix=fn,print_only=True)
+		# return None
 
 	step=step+1
 	if not (
 			isinstance(data_curr_parsed["filepath_list"][-1],dict) and
 			isinstance(data_curr_parsed["filepath_list"][-2],dict)
 		):
-		msg=f"The last two nodes in {entry_name}'s FilePathList are not nodes"
-		if detailed_output:
-			return return_result(msg,prefix=fn,code=step,as_exc=debug,payload=[entry_guid,entry_name])
-		if debug:
-			return_result(msg,code=step,prefix=fn,print_only=True)
-		return None
+		return {
+			"error":(
+					"The FilePathList array from the"
+					" entry has less than two nodes"
+				),
+			"result/entry_guid":entry_guid,
+			"result/entry_name":entry_name
+		}
+
+		# msg=f"The last two nodes in {entry_name}'s FilePathList are not nodes"
+		# if detailed_output:
+		# 	return return_result(msg,prefix=fn,code=step,as_exc=debug,payload=[entry_guid,entry_name])
+		# if debug:
+		# 	return_result(msg,code=step,prefix=fn,print_only=True)
+		# return None
 
 	step=step+1
 	if not (
 			data_curr_parsed["filepath_list"][-1].get("node_header")==_ELO_NODE_END and
 			data_curr_parsed["filepath_list"][-2].get("node_header")==_ELO_NODE_MEDIA_FILEPATH
 		):
-		msg=f"The last two nodes in {entry_name}'s FilePathList do not contain the required headers"
-		if detailed_output:
-			return return_result(msg,prefix=fn,code=step,as_exc=debug,payload=[entry_guid,entry_name])
-		if debug:
-			return_result(msg,code=step,prefix=fn,print_only=True)
-		return None
+
+		return {
+			"error":(
+					"The last two nodes in the FilePathList"
+					" do not contain the required headers"
+				),
+			"result/entry_guid":entry_guid,
+			"result/entry_name":entry_name
+		}
+
+		# msg=f"The last two nodes in {entry_name}'s FilePathList do not contain the required headers"
+		# if detailed_output:
+		# 	return return_result(msg,prefix=fn,code=step,as_exc=debug,payload=[entry_guid,entry_name])
+		# if debug:
+		# 	return_result(msg,code=step,prefix=fn,print_only=True)
+		# return None
 
 	# (12) Build the new EFI_LOAD_OPTION payload
 
@@ -286,12 +356,24 @@ def main_CreateFwBootEntry(
 				is_uint32(n1_size) and
 				is_uint32(n2_size)
 			):
-			msg=f"The last two nodes in {entry_name}'s FilePathList have an unknown size"
-			if detailed_output:
-				return return_result(msg,prefix=fn,code=step,as_exc=debug,payload=[entry_guid,entry_name])
-			if debug:
-				return_result(msg,code=step,prefix=fn,print_only=True)
-			return None
+
+			return {
+
+				"error":(
+						"The last two nodes in the"
+						" FilePathList have an unknown size"
+					),
+
+				"result/entry_guid":entry_guid,
+				"result/entry_name":entry_name
+			}
+
+			# msg=f"The last two nodes in {entry_name}'s FilePathList have an unknown size"
+			# if detailed_output:
+			# 	return return_result(msg,prefix=fn,code=step,as_exc=debug,payload=[entry_guid,entry_name])
+			# if debug:
+			# 	return_result(msg,code=step,prefix=fn,print_only=True)
+			# return None
 
 		cutoff=n1_size+n2_size
 		newelo_fpl_node_media_fpath=build_efi_elo_fpl_node_Media_FilePath(filepath)
@@ -322,7 +404,7 @@ def main_CreateFwBootEntry(
 			parse_efi_EFI_LOAD_OPTION(data_new,debug)
 		)
 
-	# (13) Write the new
+	# (13) Write the new data
 
 	step=step+1
 	if not write_efi_variable(
@@ -330,12 +412,21 @@ def main_CreateFwBootEntry(
 			entry_name,
 			data_new
 		):
-		msg=f"Failed to write the new data to {entry_name}"
-		if detailed_output:
-			return return_result(msg,prefix=fn,code=step,as_exc=debug,payload=[entry_guid,entry_name])
-		if debug:
-			return_result(msg,code=step,prefix=fn,print_only=True)
-		return None
+
+		return {
+
+			"error":"Unable to write the new OptionalData to the entry",
+
+			"result/entry_guid":entry_guid,
+			"result/entry_name":entry_name
+		}
+
+		# msg=f"Failed to write the new data to {entry_name}"
+		# if detailed_output:
+		# 	return return_result(msg,prefix=fn,code=step,as_exc=debug,payload=[entry_guid,entry_name])
+		# if debug:
+		# 	return_result(msg,code=step,prefix=fn,print_only=True)
+		# return None
 
 	# (14, 15) At The End. Set BootOrder and BootNext
 	# This is entirely optional
@@ -412,16 +503,20 @@ def main_CreateFwBootEntry(
 		if not len(notes)==0:
 			print(fn,"Warnings:",notes)
 
-	if detailed_output:
+	# if detailed_output:
 
-		# Returns ( CODE, ENTRY_NAME , ENTRY_GUID , NOTE1, NOTE2 )
+	# 	# Returns ( CODE, ENTRY_NAME , ENTRY_GUID , NOTE1, NOTE2 )
 
-		result=[0,entry_name,entry_guid]
-		if not len(notes)==0:
-			result.extend(notes)
-		return tuple(result)
+	# 	result=[0,entry_name,entry_guid]
+	# 	if not len(notes)==0:
+	# 		result.extend(notes)
+	# 	return tuple(result)
 
-	return (entry_name,entry_guid)
+	return {
+		"notes":notes,
+		"result/entry_guid":entry_guid,
+		"result/entry_name":entry_name
+	}
 
 def main_LocateFwBootEntry(
 
@@ -876,6 +971,7 @@ def main_EditFwBootEntry(
 		)
 	return True
 
+
 ###############################################################################
 
 if __name__=="__main__":
@@ -921,7 +1017,7 @@ if __name__=="__main__":
 	# Create a boot entry for a bootloader, set it as the next one to boot and as
 	# the first one to boot in the new boot order
 
-	result=main_CreateFwBootEntry(
+	result=process_CreateFwBootEntry(
 		fun_EFIVarGetter,
 		fun_EFIVarSetter,
 		the_path,
@@ -929,7 +1025,6 @@ if __name__=="__main__":
 		set_BootNext=set_bootnext,
 		set_BootOrder_addfirst=set_bootfirst,
 		debug=True,
-		detailed_output=True,
 		metadata=the_metadata
 	)
 	print("\nRESULT:",result)

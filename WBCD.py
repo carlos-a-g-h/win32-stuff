@@ -83,7 +83,9 @@ _BCD_OBJECTS_APPLICATIONS={
 	# /create /application startup
 	"0x10400009":"startup",
 	# /create /application bootapp
-	"0x1020000A":"bootapp"
+	"0x1020000A":"bootapp",
+	# firmware application
+	"0x101fffff":"0x101fffff"
 }
 
 _BCD_ELEMENTS_GLOBAL = {
@@ -560,10 +562,10 @@ def cmd_new_bcdstore(
 		verbose=debug
 	)
 	if not result[0]==0:
-		msg="Failed to create the a new BCD store"
+		msg="Failed to create the new BCD store"
 		if debug:
 			raise Exception(msg)
-		print(msg)
+		print("Error:",msg)
 		if confirm_only:
 			return False
 		return None
@@ -737,110 +739,6 @@ def cmd_write_bcdobject_device(
 		return False
 
 	return True
-
-# def cmd_entry_set_device(
-# 		identifier:Union[str,UUID],
-# 		param_device:str,
-# 		bcd_store:Optional[WindowsPath]=None,
-# 		debug:bool=False
-# 	)->bool:
-
-# 	# Sets the device of an entry
-
-# 	identifier_ok:Optional[str]=None
-# 	if isinstance(identifier,UUID):
-# 		identifier_ok="{"+str(identifier)+"}"
-
-# 	if isinstance(identifier,str):
-# 		identifier_ok=util_filter_identifier(
-# 			identifier,
-# 			return_data=True
-# 		)
-
-# 	if identifier_ok is None:
-# 		msg="Identifier not valid"
-# 		if debug:
-# 			raise Exception(msg)
-# 		print(msg)
-# 		return False
-
-# 	command=["bcdedit"]
-
-# 	if isinstance(bcd_store,Path):
-
-# 		command.extend(["/store",str(bcd_store)])
-
-# 	command.extend([
-# 		"/set",identifier_ok,
-# 		"device",param_device
-# 	])
-
-# 	result=wsubproc(command,verbose=debug)
-# 	if not result[0]==0:
-# 		msg="Failed to set the device"
-# 		if debug:
-# 			raise Exception(msg)
-# 		print(msg)
-# 		return False
-
-# 	return True
-
-# def cmd_entry_set_path(
-# 		identifier:Union[str,UUID],
-# 		param_path:str,
-# 		bcd_store:Optional[WindowsPath]=None,
-# 		debug:bool=False
-# 	)->bool:
-
-# 	# Sets the path of an entry
-
-# 	identifier_ok:Optional[str]=None
-# 	if isinstance(identifier,UUID):
-# 		identifier_ok="{"+str(identifier)+"}"
-
-# 	if isinstance(identifier,str):
-# 		identifier_ok=util_filter_identifier(
-# 			identifier,
-# 			return_data=True
-# 		)
-
-# 	if identifier_ok is None:
-# 		msg="Identifier not valid"
-# 		if debug:
-# 			raise Exception(msg)
-# 		print(msg)
-# 		return False
-
-# 	command=["bcdedit"]
-
-# 	if isinstance(bcd_store,Path):
-
-# 		command.extend(["/store",str(bcd_store)])
-
-# 	command.extend([
-# 		"/set",identifier_ok,
-# 		"path",param_path
-# 	])
-
-# 	result=wsubproc(command,verbose=debug)
-# 	if not result[0]==0:
-# 		msg="Failed to set the path"
-# 		if debug:
-# 			raise Exception(msg)
-# 		print(msg)
-# 		return False
-
-# 	return True
-
-# def cmd_write_bootmgr_properties(
-# 		bcdstore_path:Optional[WindowsPath]=None,
-# 		param_default:Optional[str]=None,
-# 		param_displayorder:Optional[list]=None,
-# 		param_displaybootmenu:Optional[bool]=None,
-# 		param_timeout:Optional[int]=None
-# 	)->bool:
-
-# 	pass
 
 def cmd_write_bootmgr_properties(
 		bcdstore_path:Optional[WindowsPath]=None,
@@ -1260,6 +1158,55 @@ def wmi_read_obj(
 
 	return fields
 
+def wmi_read_single_object(
+		wsw:wmi_CDispatch,
+		identifier:Union[str,UUID],
+		bcdstore_obj:Optional[wmi_CDispatch]=None,
+		bcdstore_path:str="",
+		debug:bool=False
+	)->Mapping:
+
+	obj_id:Optional[str]=None
+	if isinstance(identifier,UUID):
+		obj_id="{"+str(identifier)+"}"
+	if isinstance(identifier,str):
+		obj_id=util_filter_identifier(identifier,return_data=True)
+
+	if obj_id is None:
+		msg="Identifier or UUID not valid"
+		if debug:
+			raise Exception(msg)
+		print(msg)
+		return {}
+
+	store:Optional[wmi_CDispatch]=None
+	if isinstance(bcdstore_obj,wmi_CDispatch):
+		store=bcdstore_obj
+	if store is None:
+		if bcdstore_path is not None:
+			store=wmi_bcdstore_open(
+				wsw,fpath_bcdstore=bcdstore_path,
+				debug=debug
+			)
+
+	fn="OpenObject"
+	method=store.Methods_.Item(fn)
+	params=method.InParameters.SpawnInstance_()
+	params.Properties_.Item("Id").Value=obj_id
+	result=store.ExecMethod_(fn,params)
+	ok=result.Properties_.Item("ReturnValue").Value
+	if not ok:
+		msg=f"{fn} failed"
+		if debug:
+			raise Exception(msg)
+		print(msg)
+		return {}
+
+	return wmi_read_obj(
+		result.Properties_.Item("Object").Value,
+		debug=debug
+	)
+
 def wmi_read_objects(
 		wsw:wmi_CDispatch,
 		bcdstore_obj:Optional[wmi_CDispatch]=None,
@@ -1285,15 +1232,16 @@ def wmi_read_objects(
 				debug=debug
 			)
 
-	params=store.Methods_("EnumerateObjects").InParameters.SpawnInstance_()
+	fn="EnumerateObjects"
+	method=store.Methods_(fn)
+	params=method.InParameters.SpawnInstance_()
 	params.Properties_.Item("Type").Value=0
-
-	result=store.ExecMethod_("EnumerateObjects",params)
+	result=store.ExecMethod_(fn,params)
 	rval=result.Properties_.Item("ReturnValue").Value
 	if debug:
-		print("EnumerateObjects.ReturnValue:",rval)
+		print(f"{fn}.ReturnValue:",rval)
 	if not rval:
-		msg="EnumerateObjects failed"
+		msg=f"{fn} failed"
 		if debug:
 			raise Exception(msg)
 		print(msg)
@@ -1348,9 +1296,11 @@ def wmi_read_bootmgr_displayorder(
 
 	# Pull out the Windows Boot Manager Object
 
-	p=store.Methods_("OpenObject").InParameters.SpawnInstance_()
+	f="OpenObject"
+	m=store.Methods_(f)
+	p=m.InParameters.SpawnInstance_()
 	p.Properties_.Item("Id").Value=_BCD_ID_BOOTMGR
-	result=store.ExecMethod_("OpenObject",p)
+	result=store.ExecMethod_(f,p)
 	if not result.Properties_.Item("ReturnValue").Value:
 		msg="OpenObject method failed"
 		if debug:
@@ -1492,11 +1442,13 @@ def wmi_write_bootmgr_default(
 
 	# Pull out the Windows Boot Manager Object
 
-	p=store.Methods_("OpenObject").InParameters.SpawnInstance_()
+	f="OpenObject"
+	m=store.Methods_(f)
+	p=m.InParameters.SpawnInstance_()
 	p.Properties_.Item("Id").Value=_BCD_ID_BOOTMGR
-	result=store.ExecMethod_("OpenObject",p)
+	result=store.ExecMethod_(f,p)
 	if not result.Properties_.Item("ReturnValue").Value:
-		msg="OpenObject method failed"
+		msg=f"{f} method failed"
 		if debug:
 			raise Exception(msg)
 		print(msg)
@@ -1508,11 +1460,13 @@ def wmi_write_bootmgr_default(
 
 		# Removal of the "default"
 
-		p=bootmgr.Methods_("DeleteElement").InParameters.SpawnInstance_()
+		f="DeleteElement"
+		m=bootmgr.Methods_(f)
+		p=m.InParameters.SpawnInstance_()
 		p.Properties_.Item("Type").Value=0x23000003
-		result=bootmgr.ExecMethod_("DeleteElement",p)
+		result=bootmgr.ExecMethod_(f,p)
 		if not result.Properties_.Item("ReturnValue").Value:
-			msg="DeleteElement method failed"
+			msg=f"{f} method failed"
 			if debug:
 				raise Exception(msg)
 			print(msg)
@@ -1525,12 +1479,14 @@ def wmi_write_bootmgr_default(
 
 	# Set the specified identifier as the new "default"
 
-	p=bootmgr.Methods_("SetObjectElement").InParameters.SpawnInstance_()
+	f="SetObjectElement"
+	m=bootmgr.Methods_(f)
+	p=m.InParameters.SpawnInstance_()
 	p.Properties_.Item("Type").Value=0x23000003
 	p.Properties_.Item("Id").Value=identifier
-	result=bootmgr.ExecMethod_("SetObjectElement",p)
+	result=bootmgr.ExecMethod_(f,p)
 	if not result.Properties_.Item("ReturnValue").Value:
-		msg="SetObjectElement method failed"
+		msg=f"{f} method failed"
 		if debug:
 			raise Exception(msg)
 		print(msg)
@@ -1573,11 +1529,13 @@ def wmi_write_bootmgr_displayorder(
 
 	# Pull out the Windows Boot Manager Object
 
-	p=store.Methods_("OpenObject").InParameters.SpawnInstance_()
+	f="OpenObject"
+	m=store.Methods_(f)
+	p=m.InParameters.SpawnInstance_()
 	p.Properties_.Item("Id").Value=_BCD_ID_BOOTMGR
-	result=store.ExecMethod_("OpenObject",p)
+	result=store.ExecMethod_(f,p)
 	if not result.Properties_.Item("ReturnValue").Value:
-		msg="OpenObject method failed"
+		msg=f"{f} method failed"
 		if debug:
 			raise Exception(msg)
 		print(msg)
@@ -1587,11 +1545,13 @@ def wmi_write_bootmgr_displayorder(
 
 	# Get the current displayorder element from the object
 
-	p=bootmgr.Methods_("GetElement").InParameters.SpawnInstance_()
+	f="GetElement"
+	m=bootmgr.Methods_(f)
+	p=m.InParameters.SpawnInstance_()
 	p.Properties_.Item("Type").Value=0x24000001
-	result=bootmgr.ExecMethod_("GetElement",p)
+	result=bootmgr.ExecMethod_(f,p)
 	if not result.Properties_.Item("ReturnValue").Value:
-		msg="GetElement method failed"
+		msg=f"{f} method failed"
 		if debug:
 			raise Exception(msg)
 		print(msg)
@@ -1603,41 +1563,31 @@ def wmi_write_bootmgr_displayorder(
 
 	displayorder_list=[]
 	if (not remove) and addfirst:
-		# if debug:
-		# 	print("Adding first...")
 		for item in ids:
-			# if debug:
-			# 	print("ADD:",item)
 			displayorder_list.append(item)
 
-	# if debug:
-	# 	print("Adding from orig list")
 	for item in element.Properties_.Item("Ids").Value:
 
 		if item in ids:
-			# if debug:
-			# 	print("REM:",item)
 			continue
 
 		displayorder_list.append(item)
 
 	if (not remove) and (not addfirst):
-		# if debug:
-		# 	print("Adding last...")
 		for item in ids:
-			# if debug:
-			# 	print("ADD:",item)
 			displayorder_list.append(item)
 
 	if debug:
 		print("NEW ORDER:",displayorder_list)
 
-	p=bootmgr.Methods_("SetObjectListElement").InParameters.SpawnInstance_()
+	f="SetObjectListElement"
+	m=bootmgr.Methods_(f)
+	p=m.InParameters.SpawnInstance_()
 	p.Properties_.Item("Type").Value=0x24000001
 	p.Properties_.Item("Ids").Value=displayorder_list
-	result=bootmgr.ExecMethod_("SetObjectListElement",p)
+	result=bootmgr.ExecMethod_(f,p)
 	if not result.Properties_.Item("ReturnValue").Value:
-		msg="SetObjectListElement method failed"
+		msg=f"{f} method failed"
 		if debug:
 			raise Exception(msg)
 		print(msg)
@@ -1904,8 +1854,196 @@ def wmi_write_bootmgr_new_bootsector_application(
 
 	return True
 
-# def write_fwbootmgr
+def wmi_write_fwbootmgr_application(
+		wsw:wmi_CDispatch,
+		app_filepath:str,
+		app_description:str,
+		identifier:Optional[Union[str,UUID]]=None,
+		bcdstore_sys:Optional[wmi_CDispatch]=None,
+		set_as_first:bool=True,
+		set_as_default:bool=True,
+		debug:bool=False,
+	)->bool:
+
+	# THEORICAL
+
+	# Creates a UEFI firmware application (UEFI boot)
+
+	######################################
+
+	obj_id:Optional[str]=None
+	random_id=(identifier is None)
+	if random_id:
+		obj_id="{"+str(uuid4())+"}"
+	if not random_id:
+		if isinstance(identifier,UUID):
+			obj_id="{"+str(identifier)+"}"
+		if isinstance(identifier,str):
+			obj_id=util_filter_identifier(identifier,return_data=True)
+
+	if obj_id is None:
+		msg="Identifier or UUID not valid"
+		if debug:
+			raise Exception(msg)
+		print(msg)
+		if random_id:
+			return None
+		return False
+
+	# Get the store
+
+	store:Optional[wmi_CDispatch]=None
+	if isinstance(bcdstore_sys,wmi_CDispatch):
+		store=bcdstore_sys
+	if store is None:
+		store=wmi_bcdstore_open(
+			wsw,
+			debug=debug
+		)
+	if store is None:
+		return False
+
+	# Get the device that represents the ESP
+
+	bcdobj_bootmgr:Mapping=wmi_read_single_object(
+		wsw,_BCD_ID_BOOTMGR,
+		store,debug=debug
+	)
+	if len(bcdobj_bootmgr)==0:
+		return {}
+
+	app_device=bcdobj_bootmgr["device"]
+
+	# Create the Object
+
+	f="CreateObject"
+	m=store.Methods_(f)
+	p=m.InParameters.SpawnInstance_()
+	p.Properties_.Item("Id").Value=obj_id
+	p.Properties_.Item("Type").Value=0x101fffff
+	result=store.ExecMethod_(f,p)
+	if not result.Properties_.Item("ReturnValue").Value:
+		msg=f"{f} method failed"
+		if debug:
+			raise Exception(msg)
+		print(msg)
+		if random_id:
+			return None
+		return False
+
+	bcdobj=result.Properties_.Item("Object").Value
+
+	# Add the Description to the Object
+
+	f="SetStringElement"
+	m=bcdobj.Methods_(f)
+	p=m.InParameters.SpawnInstance_()
+	p.Properties_.Item("Type").Value=0x12000004
+	p.Properties_.Item("String").Value=app_description
+	result=bcdobj.ExecMethod_(f,p)
+	if not result.Properties_.Item("ReturnValue").Value:
+		msg=f"{f} method failed"
+		if debug:
+			raise Exception(msg)
+		print(msg)
+		if random_id:
+			return None
+		return False
+
+	# Add the Path to the Object
+
+	f="SetStringElement"
+	m=bcdobj.Methods_(f)
+	p=m.InParameters.SpawnInstance_()
+	p.Properties_.Item("Type").Value=0x12000002
+	p.Properties_.Item("String").Value=app_filepath
+	result=bcdobj.ExecMethod_(f,p)
+	if not result.Properties_.Item("ReturnValue").Value:
+		msg=f"{f} method failed"
+		if debug:
+			raise Exception(msg)
+		print(msg)
+		if random_id:
+			return None
+		return False
+
+	# Add the Device to the Object
+
+	device_DeviceType=app_device.get("DeviceType",1)
+
+	if not isinstance(device_DeviceType,int):
+		msg="DeviceType is not valid"
+		if debug:
+			raise Exception(msg)
+		print(msg)
+		if random_id:
+			return None
+		return False
+
+	f="SetDeviceElement"
+	m=bcdobj.Methods_(f)
+	p=m.InParameters.SpawnInstance_()
+	p.Properties_.Item("Type").Value=0x11000001
+
+	if device_DeviceType==1:
+
+		p.Properties_.Item("DeviceType").Value=1
+		p.Properties_.Item("AdditionalOptions").Value=""
+
+	if device_DeviceType==2:
+
+		p.Properties_.Item("DeviceType").Value=2
+		p.Properties_.Item("AdditionalOptions").Value=""
+
+		# Path = \Device\HarddiskVolumeX
+		p.Properties_.Item("Path").Value=app_device.get("Path")
+
+	result=bcdobj.ExecMethod_(f,p)
+	if not result.Properties_.Item("ReturnValue").Value:
+		msg="CreateObject method failed"
+		if debug:
+			raise Exception(msg)
+		print(msg)
+		if random_id:
+			return None
+		return False
+
+	if not wmi_write_bootmgr_displayorder(
+			wsw,[obj_id],
+			bcdstore_obj=store,
+			addfirst=set_as_first,
+			debug=debug
+		):
+		if random_id:
+			return None
+		return False
+
+	if set_as_default:
+
+		if not wmi_write_bootmgr_default(
+				wsw,
+				bcdstore_obj=store,
+				identifier=obj_id,
+				debug=debug
+			):
+			if random_id:
+				return None
+			return False
+
+	# All good...?
+
+	if random_id:
+		return obj_id
+
+	return True
 
 if __name__=="__main__":
 
-	pass
+	client=wmi_init()
+
+	# target="{84BB801C-BAB4-11F1-AF69-C0B6F9A430E8}"
+	target=_BCD_ID_BOOTMGR
+
+	data=wmi_read_single_object(client,target)
+
+	print("data:",data)
