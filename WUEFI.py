@@ -30,11 +30,368 @@ from WUEFI_serde import (
 	build_efi_elo_fpl_node_Media_FilePath
 )
 
-from WUEFI_symbols import _ELO_NODE_MEDIA_FILEPATH,_ELO_NODE_END
+from WUEFI_symbols import _ELO_NODE_MEDIA_FILEPATH,_ELO_NODE_END,_NULLTERM,_ENC_UTF16LE
 
 from WUtils import return_result,fix_str,is_uint32
+# from WUtils import fix_str,is_uint32
 
-def process_CreateFwBootEntry(
+# def func_query_firmware_entries(
+# 		fun_GetFwEnVarW:Callable,
+# 		match_description:Optional[str]=None,
+# 		match_metadata:Optional[Union[bytes,bytearray]]=None,
+# 		detail_level:int=0,
+# 		debug:bool=False
+# 	)->Union[list,Mapping]:
+
+# 	by_descr=isinstance(match_description,str)
+# 	by_metadata=isinstance(match_metadata,(bytes,bytearray))
+
+# 	match_one=(by_descr or by_metadata)
+
+# 	boot_order:list=get_evar_BootOrder(
+# 		fun_GetFwEnVarW,
+# 		raw_only=detail_level,
+# 		debug=debug
+# 	)
+# 	if len(boot_order)==0:
+# 		if not match_one:
+# 			return {}
+# 		return []
+
+# 	raw_description:Optional[bytes]=None
+# 	by_descr=isinstance(match_description,str)
+# 	if by_descr:
+# 		raw_description=build_efi_elo_Description(match_description)
+
+# 	raw_metadata:Optional[Union[bytes,bytearray]]=None
+# 	if by_metadata:
+# 		raw_metadata=match_metadata
+
+# 	if match_one:
+
+# 		for entry_name in boot_order:
+
+# 			entry_data=read_efi_variable(
+# 				fun_GetFwEnVarW,
+# 				entry_name,
+# 				debug=debug
+# 			)
+# 			if entry_data is None:
+# 				break
+
+			
+
+
+
+
+
+
+
+
+# 	if detail_level>0:
+
+# 		boot_order_ex=[]
+
+# 		for entry_name in boot_order:
+
+# 			entry_data=read_efi_variable(
+# 				fun_GetFwEnVarW,
+# 				entry_name,
+# 				debug=debug
+# 			)
+# 			if entry_data is None:
+# 				break
+
+# 			if detail_level==1:
+
+# 				pass
+
+
+
+
+
+# 		return boot_order_ex
+
+
+# 	return boot_order
+
+
+
+def util_read_FwBootEntry_metadata(
+		fun_GetFwEnVarW:Callable,
+		entry:Union[str,bytes,bytearray],
+		metadata:Optional[Union[bytes,bytearray]]=None,
+		debug:bool=False
+	)->Union[bool,Optional[bytes],Optional[bytearray]]:
+
+	# Reads the metadata (OptionalData) from a firmware boot entry
+	# It works by either providing the entry name (EFI variable name) or the
+	# entry data as bytes
+
+	# NOTE:
+	# By providing metadata as argument, it will be used to compare with the
+	# current OptionalData inside the entry
+
+	is_name=isinstance(entry,str)
+	is_data=isinstance(entry,(bytes,bytearray))
+	if not (is_name or is_data):
+		raise TypeError(
+			"An entry name (str) or entry data"
+			" (bytes/bytearray) must be provided"
+		)
+
+	entry_name:Optional[str]=None
+	entry_data:Optional[Union[bytes,bytearray]]=None
+
+	compare=(
+		(metadata is not None) and
+		isinstance(metadata,(bytes,bytearray))
+	)
+
+	if is_name:
+
+		entry_name=entry
+		entry_data=read_efi_variable(
+			fun_GetFwEnVarW,
+			entry_name,
+			debug=debug
+		)
+		if entry_data is None:
+			if compare:
+				return False
+			return None
+
+	if is_data:
+
+		entry_data=entry
+
+	entry_data_parsed=parse_efi_EFI_LOAD_OPTION(
+		entry_data,
+		debug=debug
+	)
+
+	optdata=entry_data_parsed.get("optdata")
+
+	if compare:
+
+		if optdata is None:
+			return False
+
+		return (optdata==metadata)
+
+	return optdata
+
+def util_read_FwBootEntry_metadata_unsafe(
+		fun_GetFwEnVarW:Callable,
+		entry:Union[str,bytes,bytearray],
+		metadata:Optional[Union[bytes,bytearray]],
+		debug:bool=False
+	)->Union[bool,Optional[bytes],Optional[bytearray]]:
+
+	# TODO: i must test this at home
+
+	# Reads the metadata (OptionalData) from a firmware boot entry
+	# It works by either providing the entry name (EFI variable name) or the
+	# entry data as bytes
+
+	# NOTE:
+	# By providing metadata as argument, it will be used to compare with the
+	# current OptionalData inside the entry
+
+	# NOTE:
+	# This is the "unsafe" version of the util_read_FwBootEntry_metadata()
+	# function. The difference is that instead of deserializing the entire
+	# EFI_LOAD_OPTION, what we do is we skip to the most important parts that are
+	# required from the blob
+
+	is_name=isinstance(entry,str)
+	is_data=isinstance(entry,(bytes,bytearray))
+	if not (is_name or is_data):
+		raise TypeError(
+			"An entry name (str) or entry data"
+			" (bytes/bytearray) must be provided"
+		)
+
+	entry_name:Optional[str]=None
+	entry_data:Optional[Union[bytes,bytearray]]=None
+
+	compare=(
+		(metadata is not None) and
+		isinstance(metadata,(bytes,bytearray))
+	)
+
+	if is_name:
+
+		entry_name=entry
+		entry_data=read_efi_variable(
+			fun_GetFwEnVarW,
+			entry_name,
+			debug=debug
+		)
+		if entry_data is None:
+			if compare:
+				return False
+			return None
+
+	if is_data:
+
+		entry_data=entry
+
+	# Jump to Field 2: FilePathListLength
+
+	offset=4
+	readmax=2
+	if readmax>len(entry_data[offset:]):
+		if compare:
+			return False
+		return None
+
+	fpl_size=0
+	try:
+		fpl_size=int.from_bytes(
+			entry_data[offset:offset+readmax],
+			byteorder="little"
+		)
+		assert fpl_size>0
+	except Exception as exc:
+		if debug:
+			raise exc
+		print(exc)
+		if compare:
+			return False
+		return None
+
+	offset=offset+readmax
+
+	# Jump to Field 3: Description
+
+	readmax=entry_data[offset:].find(_NULLTERM)
+	if readmax==-1:
+		if compare:
+			return False
+		return None
+
+	if not readmax%2==0:
+		readmax=readmax+1
+
+	if readmax>len(entry_data[offset:]):
+		print("error at:",offset)
+		if compare:
+			return False
+		return None
+
+	try:
+
+		# The description itself isn't really required for this function, but the
+		# fact that we can read it is proof that the binary blob so far is valid, so
+		# why not
+
+		tmp1=entry_data[offset:offset+readmax]
+		tmp2=tmp1.decode(_ENC_UTF16LE)
+		if debug:
+			print("DESCRIPTION:",tmp2)
+		assert len(tmp2)>0
+
+	except Exception as exc:
+		if debug:
+			raise exc
+		if compare:
+			return False
+		return None
+
+	readmax=readmax+len(_NULLTERM)
+
+	# Jump to the end of the FilePathList
+
+	offset=offset+readmax+fpl_size
+
+	if len(entry_data)<offset:
+		if debug:
+			raise Exception("We got a size problem")
+		if compare:
+			return False
+		return None
+
+	if len(entry_data)==offset:
+
+		print("NO METADATA DETECTED")
+
+		if compare:
+			return False
+
+		return None
+
+	optdata=entry_data[offset:]
+
+	if compare:
+
+		return (optdata==metadata)
+
+	return optdata
+
+def util_write_FwBootEntry_metadata(
+		fun_GetFwEnVarW:Callable,
+		fun_SetFwEnvVarExW:Callable,
+		entry_name:str,
+		entry_data:Optional[Union[bytes,bytearray]]=None,
+		metadata:Optional[Union[bytes,bytearray]]=None,
+		debug:bool=False
+	)->bool:
+
+	# Writes new metadata (OptionalData) to a firmware boot entry
+	# It works by either providing the entry name (EFI variable name) or the
+	# entry data as bytes
+
+	# NOTE:
+	# Providing None or an empty byte string wipes the OptionalData
+
+	entry_data_og:Optional[Union[bytes,bytearray]]=entry_data
+
+	if not isinstance(entry_data_og,(bytes,bytearray)):
+
+		entry_data_og=read_efi_variable(
+			fun_GetFwEnVarW,
+			entry_name,
+			debug=debug
+		)
+		if entry_data_og is None:
+			print("!!!!!!!")
+			return False
+
+	entry_data_parsed=parse_efi_EFI_LOAD_OPTION(
+		entry_data_og,
+		# name=entry_name
+	)
+
+	print(entry_data_parsed.keys())
+
+	fpl_end=entry_data_parsed.get("filepath_list_end")
+	if not isinstance(fpl_end,int):
+		print("!!!")
+		return False
+
+	if not (
+			fpl_end>0 and
+			fpl_end<len(entry_data_og)
+		):
+		print("!")
+		return False
+
+	entry_data_new:bytes=entry_data_og[0:fpl_end]
+
+	if isinstance(metadata,(bytes,bytearray)):
+		entry_data_new=entry_data_new+metadata
+
+	ok=write_efi_variable(
+		fun_SetFwEnvVarExW,
+		entry_name,
+		entry_data_new,
+		debug=debug
+	)
+
+	return ok
+
+def proc_CreateFwBootEntry(
 
 		# Creates a firmware boot entry using a combination of BCDEDIT commands and
 		# Windows API functions related to EFI variables
@@ -1006,6 +1363,25 @@ if __name__=="__main__":
 	# print("d",r)
 	# exit()
 
+
+	# bo=get_evar_BootOrder(fun_EFIVarGetter,debug=True)
+
+	# for b in bo:
+	# 	bb=read_efi_variable(fun_EFIVarGetter,b)
+	# 	if not bb:
+	# 		break
+
+	# 	print("\nDATA:",parse_efi_EFI_LOAD_OPTION(bb,name=b))
+
+	entry="Boot0006"
+
+	d=util_read_FwBootEntry_metadata(fun_EFIVarGetter,entry,debug=True)
+	print("D =",d)
+
+	print("CUT!")
+
+	exit(0)
+
 	# Parameters
 
 	the_path="\\EFI\\Boot\\systemd-boot-x64.efi"
@@ -1017,7 +1393,7 @@ if __name__=="__main__":
 	# Create a boot entry for a bootloader, set it as the next one to boot and as
 	# the first one to boot in the new boot order
 
-	result=process_CreateFwBootEntry(
+	result=proc_CreateFwBootEntry(
 		fun_EFIVarGetter,
 		fun_EFIVarSetter,
 		the_path,

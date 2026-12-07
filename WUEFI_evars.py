@@ -309,6 +309,12 @@ def get_evar_BootOrder(
 
 	boot_order=parse_efi_BootOrder(data,as_list=as_tuple)
 
+	if debug:
+		print(
+			"get_evar_BootOrder():",
+			boot_order
+		)
+
 	return boot_order
 
 def set_evar_BootOrder(
@@ -479,7 +485,6 @@ def set_evar_BootNNNN(
 	)
 
 	return ok
-
 
 if __name__=="__main__":
 

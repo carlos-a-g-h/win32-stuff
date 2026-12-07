@@ -1124,7 +1124,6 @@ def parse_efi_EFI_LOAD_OPTION(
 		skip_fixed_size_nodes:bool=False,
 		debug:bool=False
 	)->dict:
-	# )->Union[list,dict]:
 
 	# Parsing according to the EFI_LOAD_OPTION specification
 
@@ -1144,6 +1143,7 @@ def parse_efi_EFI_LOAD_OPTION(
 	if readmax>len(data[offset:]):
 		# if return_sizes:
 		# 	return []
+		print("(1) error at:",offset)
 		return {}
 
 	data_attributes=data[offset:offset+readmax]
@@ -1172,6 +1172,7 @@ def parse_efi_EFI_LOAD_OPTION(
 
 	readmax=2
 	if readmax>len(data[offset:]):
+		print("error at:",offset)
 		return {}
 
 	data_fpathlen=data[offset:offset+readmax]
@@ -1195,12 +1196,14 @@ def parse_efi_EFI_LOAD_OPTION(
 
 	readmax=data[offset:].find(_NULLTERM)
 	if readmax==-1:
+		print("error at:",offset)
 		return {}
 
 	if not readmax%2==0:
 		readmax=readmax+1
 
 	if readmax>len(data[offset:]):
+		print("error at:",offset)
 		return {}
 
 	data_description=data[offset:offset+readmax]
