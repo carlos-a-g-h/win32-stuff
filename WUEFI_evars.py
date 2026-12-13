@@ -2,15 +2,21 @@
 
 # OK
 
-import ctypes
+# import ctypes
 from ctypes import (
-	Array,WinError,
-	get_last_error,wintypes,
+	WinDLL,
+	# Array,WinError,
+	# get_last_error,wintypes,
 )
 
 import struct
 
-from typing import Callable,Mapping,Optional,Union
+from typing import Mapping,Optional,Union
+
+from WUEFI_ctypes import (
+	read_efi_variable,
+	write_efi_variable
+)
 
 from WUEFI_serde import (
 
@@ -28,10 +34,10 @@ from WUEFI_symbols import (
 	_ELO_ATTR_CATEGORY_BOOT,
 	_ELO_NODE_END,
 
-	_EFI_GLOBALVAR,
-	_EFI_VAR_NON_VOLATILE,
-	_EFI_VAR_BOOTSERVICE_ACCESS,
-	_EFI_VAR_RUNTIME_ACCESS
+	# _EFI_GLOBALVAR,
+	# _EFI_VAR_NON_VOLATILE,
+	# _EFI_VAR_BOOTSERVICE_ACCESS,
+	# _EFI_VAR_RUNTIME_ACCESS
 )
 
 from WUtils import is_hex as util_is_hex
@@ -40,130 +46,130 @@ from WUtils import is_hex as util_is_hex
 
 # Lower level functions
 
-def get_fwtype(
-		fun_GetFirmwareType:Callable,
-		debug:bool=False
-	)->Optional[int]:
+# def get_fwtype(
+# 		fun_GetFirmwareType:Callable,
+# 		debug:bool=False
+# 	)->Optional[int]:
 
-	# Returns the firmware type as an int
+# 	# Returns the firmware type as an int
 
-	res_dword=wintypes.DWORD()
-	if not fun_GetFirmwareType(
-			ctypes.byref(res_dword)
-		):
+# 	res_dword=wintypes.DWORD()
+# 	if not fun_GetFirmwareType(
+# 			ctypes.byref(res_dword)
+# 		):
 
-		err=get_last_error()
-		err_msg="Failed to determine the type of firmware"
-		if debug:
-			raise WinError(err,err_msg)
-		print(err,err_msg)
+# 		err=get_last_error()
+# 		err_msg="Failed to determine the type of firmware"
+# 		if debug:
+# 			raise WinError(err,err_msg)
+# 		print(err,err_msg)
 
-		return None
+# 		return None
 
-	return res_dword.value
+# 	return res_dword.value
 
-def read_efi_variable(
-		fun_GetFirmwareEnvironmentVariableW:Callable,
-		varname:str,
-		efiguid:str=_EFI_GLOBALVAR,
-		debug:bool=True
-	)->Optional[bytes]:
+# def read_efi_variable(
+# 		fun_GetFirmwareEnvironmentVariableW:Callable,
+# 		varname:str,
+# 		efiguid:str=_EFI_GLOBALVAR,
+# 		debug:bool=True
+# 	)->Optional[bytes]:
 
-	# Reads an EFI variable
+# 	# Reads an EFI variable
 
-	size_base=256
-	size=size_base
+# 	size_base=256
+# 	size=size_base
 
-	data:Optional[bytes]=None
+# 	data:Optional[bytes]=None
 
-	err_msg:Optional[str]=None
-	err=-1
+# 	err_msg:Optional[str]=None
+# 	err=-1
 
-	while True:
+# 	while True:
 
-		buff=ctypes.create_string_buffer(size)
-		howmuch=fun_GetFirmwareEnvironmentVariableW(
-			varname,
-			efiguid,
-			buff,
-			size
-		)
-		if howmuch>0:
-			data=buff.raw[:howmuch]
-			break
+# 		buff=ctypes.create_string_buffer(size)
+# 		howmuch=fun_GetFirmwareEnvironmentVariableW(
+# 			varname,
+# 			efiguid,
+# 			buff,
+# 			size
+# 		)
+# 		if howmuch>0:
+# 			data=buff.raw[:howmuch]
+# 			break
 
-		err=get_last_error()
+# 		err=get_last_error()
 
-		if err==122:
-			size=size+size_base
-			continue
+# 		if err==122:
+# 			size=size+size_base
+# 			continue
 
-		if err==203:
-			err_msg=f"EFI var not found: {varname}"
-			break
+# 		if err==203:
+# 			err_msg=f"EFI var not found: {varname}"
+# 			break
 
-		err_msg=f"Failed to find EFI var: {varname}"
-		break
+# 		err_msg=f"Failed to find EFI var: {varname}"
+# 		break
 
-	if err_msg is not None:
+# 	if err_msg is not None:
 
-		if debug:
-			raise WinError(err,err_msg)
-		print(err,err_msg)
+# 		if debug:
+# 			raise WinError(err,err_msg)
+# 		print(err,err_msg)
 
-		return None
+# 		return None
 
-	return data
+# 	return data
 
-def write_efi_variable(
-		fun_SetFirmwareEnvironmentVariableExW:Callable,
-		varname:str,
-		varvalue:Optional[bytes],
-		efiguid:str=_EFI_GLOBALVAR,
-		efiattrs:int=(
-			_EFI_VAR_NON_VOLATILE
-				| _EFI_VAR_BOOTSERVICE_ACCESS
-				| _EFI_VAR_RUNTIME_ACCESS
-		),
-		debug:bool=False,
-	)->bool:
+# def write_efi_variable(
+# 		fun_SetFirmwareEnvironmentVariableExW:Callable,
+# 		varname:str,
+# 		varvalue:Optional[bytes],
+# 		efiguid:str=_EFI_GLOBALVAR,
+# 		efiattrs:int=(
+# 			_EFI_VAR_NON_VOLATILE
+# 				| _EFI_VAR_BOOTSERVICE_ACCESS
+# 				| _EFI_VAR_RUNTIME_ACCESS
+# 		),
+# 		debug:bool=False,
+# 	)->bool:
 
-	# Sets a new value for an EFI variable
-	# If the value is None, the variable gets erased
+# 	# Sets a new value for an EFI variable
+# 	# If the value is None, the variable gets erased
 
-	valbuff:Optional[Array]=None
-	valpoint:Optional[Array]=None
-	valsize=0
+# 	valbuff:Optional[Array]=None
+# 	valpoint:Optional[Array]=None
+# 	valsize=0
 
-	if varvalue is not None:
-		valbuff=ctypes.create_string_buffer(varvalue)
-		valpoint=valbuff
-		valsize=len(varvalue)
+# 	if varvalue is not None:
+# 		valbuff=ctypes.create_string_buffer(varvalue)
+# 		valpoint=valbuff
+# 		valsize=len(varvalue)
 
-	done=fun_SetFirmwareEnvironmentVariableExW(
-		varname,efiguid,
-		valpoint,valsize,
-		efiattrs
-	)
+# 	done=fun_SetFirmwareEnvironmentVariableExW(
+# 		varname,efiguid,
+# 		valpoint,valsize,
+# 		efiattrs
+# 	)
 
-	if not done==1:
+# 	if not done==1:
 
-		err=get_last_error()
-		err_msg=(
-			"Failed to set new value"
-			" for the selected EFI var"
-		)
+# 		err=get_last_error()
+# 		err_msg=(
+# 			"Failed to set new value"
+# 			" for the selected EFI var"
+# 		)
 
-		if debug:
-			raise WinError(err,err_msg)
-		print(err,err_msg)
+# 		if debug:
+# 			raise WinError(err,err_msg)
+# 		print(err,err_msg)
 
-	return done==1
+# 	return done==1
 
 ###############################################################################
 
 def get_evar_BootCurrent(
-		fun_GetFirmwareEnvironmentVariableW:Callable,
+		kernel32:Optional[WinDLL],
 		return_content:bool=False,
 		raw_only:bool=False,
 		debug:bool=False
@@ -172,7 +178,7 @@ def get_evar_BootCurrent(
 	# Get the value inside the "BootCurrent" EFI variable
 
 	data:Optional[bytes]=read_efi_variable(
-		fun_GetFirmwareEnvironmentVariableW,
+		kernel32,
 		"BootCurrent",
 		debug=debug
 	)
@@ -188,8 +194,9 @@ def get_evar_BootCurrent(
 		boot_entry=f"Boot{data_unpkg[0]:04X}"
 
 		evar_raw=read_efi_variable(
-			fun_GetFirmwareEnvironmentVariableW,
-			boot_entry
+			kernel32,
+			boot_entry,
+			debug=debug
 		)
 
 		if raw_only:
@@ -211,7 +218,7 @@ def get_evar_BootCurrent(
 	return boot_entry
 
 def get_evar_BootNext(
-		fun_GetFirmwareEnvironmentVariableW:Callable,
+		kernel32:Optional[WinDLL],
 		return_content:bool=False,
 		raw_only:bool=False,
 		debug:bool=False
@@ -220,7 +227,7 @@ def get_evar_BootNext(
 	# Get the value inside the "BootNext" EFI variable
 
 	data:Optional[bytes]=read_efi_variable(
-		fun_GetFirmwareEnvironmentVariableW,
+		kernel32,
 		"BootNext",
 		debug=debug
 	)
@@ -235,7 +242,8 @@ def get_evar_BootNext(
 		boot_entry=f"Boot{data_unpkg[0]:04X}"
 
 		evar_raw=read_efi_variable(
-			fun_GetFirmwareEnvironmentVariableW,
+			# fun_GetFirmwareEnvironmentVariableW,
+			kernel32,
 			boot_entry
 		)
 
@@ -258,7 +266,8 @@ def get_evar_BootNext(
 	return boot_entry
 
 def set_evar_BootNext(
-		fun_SetFirmwareEnvironmentVariableExW:Callable,
+		# fun_SetFirmwareEnvironmentVariableExW:Callable,
+		kernel32:Optional[WinDLL],
 		boot_entry:str,
 		debug:bool=False,
 	)->bool:
@@ -278,7 +287,8 @@ def set_evar_BootNext(
 	)
 
 	done=write_efi_variable(
-		fun_SetFirmwareEnvironmentVariableExW,
+		# fun_SetFirmwareEnvironmentVariableExW,
+		kernel32,
 		"BootNext",boot_next_val,
 		debug=debug
 	)
@@ -286,7 +296,8 @@ def set_evar_BootNext(
 	return done
 
 def get_evar_BootOrder(
-		fun_GetFirmwareEnvironmentVariableW:Callable,
+		# fun_GetFirmwareEnvironmentVariableW:Callable,
+		kernel32:Optional[WinDLL],
 		as_tuple:bool=False,
 		raw_only:bool=False,
 		debug:bool=False
@@ -295,7 +306,8 @@ def get_evar_BootOrder(
 	# Get the value inside the "BootOrder" EFI Variable
 
 	data:Optional[bytes]=read_efi_variable(
-		fun_GetFirmwareEnvironmentVariableW,
+		# fun_GetFirmwareEnvironmentVariableW,
+		kernel32,
 		"BootOrder",
 		debug=debug
 	)
@@ -318,7 +330,8 @@ def get_evar_BootOrder(
 	return boot_order
 
 def set_evar_BootOrder(
-		fun_SetFirmwareEnvironmentVariableExW:Callable,
+		# fun_SetFirmwareEnvironmentVariableExW:Callable,
+		kernel32:Optional[WinDLL],
 		boot_order:Union[tuple,list],
 		debug:bool=False
 	)->Union[bytes,bool]:
@@ -329,15 +342,18 @@ def set_evar_BootOrder(
 		return data_bytes
 
 	ok=write_efi_variable(
-		fun_SetFirmwareEnvironmentVariableExW,
-		"BootOrder",data_bytes,
+		# fun_SetFirmwareEnvironmentVariableExW,
+		kernel32,
+		"BootOrder",
+		data_bytes,
 		debug=debug
 	)
 
 	return ok
 
 def get_evar_BootNNNN(
-		fun_GetFirmwareEnvironmentVariableW,
+		# fun_GetFirmwareEnvironmentVariableW,
+		kernel32:Optional[WinDLL],
 		boot_entry:str,
 		raw_only:bool=False,
 		debug:bool=False,
@@ -355,7 +371,8 @@ def get_evar_BootNNNN(
 		return {}
 
 	data_bytes=read_efi_variable(
-		fun_GetFirmwareEnvironmentVariableW,
+		# fun_GetFirmwareEnvironmentVariableW,
+		kernel32,
 		boot_entry,
 		debug=debug
 	)
@@ -386,7 +403,13 @@ def get_evar_BootNNNN(
 def set_evar_BootNNNN(
 
 		# If None instead of Callback, it will return the payload and not write it
-		fun_SetFirmwareEnvironmentVariableExW:Optional[Callable],
+		# fun_SetFirmwareEnvironmentVariableExW:Optional[Callable],
+
+		# If None, it will return the payload and not write it
+		# fun_SetFirmwareEnvironmentVariableExW:Optional[Callable],
+
+		kernel32:Optional[WinDLL],
+
 		# Boot####
 			boot_entry:str,
 		# The name of a Bootloader or an OS for example
@@ -474,12 +497,12 @@ def set_evar_BootNNNN(
 
 		return payload
 
-	if not isinstance(fun_SetFirmwareEnvironmentVariableExW,Callable):
+	if not isinstance(kernel32,WinDLL):
 
 		return payload
 
 	ok=write_efi_variable(
-		fun_SetFirmwareEnvironmentVariableExW,
+		kernel32,
 		boot_entry,payload,
 		debug=debug
 	)
@@ -497,12 +520,14 @@ if __name__=="__main__":
 		query_proc_priv_info,
 		env_gain_extra_priv
 	)
-	from WUEFI_ctypes import (
-		import_GetFwType,
-		import_GetFwEnVarW,
-		import_SetFwEnvVarExW
-	)
-	from WUtils import is_fwtype_uefi
+	from WUEFI_ctypes import init_kernel32,get_fwtype
+	# from WUEFI_ctypes import (
+	# 	init_kernel32,
+	# 	import_GetFwType,
+	# 	import_GetFwEnVarW,
+	# 	import_SetFwEnvVarExW
+	# )
+	# from WUtils_windows import is_fwtype_uefi
 
 	arg_main=sys_argv[1].strip().lower()
 
@@ -556,13 +581,12 @@ if __name__=="__main__":
 
 	env_gain_extra_priv()
 
-	GetFwType=import_GetFwType()
+	WUEFI_client:WinDLL=init_kernel32()
 
-	if not is_fwtype_uefi(GetFwType):
+	if not get_fwtype(WUEFI_client)==2:
+
 		print("CANNNOT UNDER A NON UEFI/EFI BOOTED SYSTEM")
 		sys_exit(0)
-
-	GetFwEnVarW=import_GetFwEnVarW()
 
 	if arg_main in ("get","read"):
 
@@ -571,35 +595,36 @@ if __name__=="__main__":
 		if evar=="BootCurrent":
 			print(
 				"BootCurrent:",
-				get_evar_BootCurrent(GetFwEnVarW,return_content=True)
+				get_evar_BootCurrent(
+					WUEFI_client,
+					return_content=True
+				)
 			)
 			sys_exit(0)
 
 		if evar=="BootNext":
 			print(
 				"BootNext:",
-				get_evar_BootNext(GetFwEnVarW)
+				get_evar_BootNext(WUEFI_client)
 			)
 			sys_exit(0)
 
 		if evar=="BootOrder":
 			print(
 				"BootOrder:",
-				get_evar_BootOrder(GetFwEnVarW)
+				get_evar_BootOrder(WUEFI_client)
 			)
 			sys_exit(0)
 
 		if evar.startswith("Boot"):
 			print(
 				f"{evar}:",
-				get_evar_BootNNNN(GetFwEnVarW,evar)
+				get_evar_BootNNNN(WUEFI_client,evar)
 			)
 
 		sys_exit(0)
 
 	if arg_main in ("set","write"):
-
-		SetFwEnvVarExW=import_SetFwEnvVarExW()
 
 		arg_action=sys_argv[2].strip()
 
@@ -607,13 +632,12 @@ if __name__=="__main__":
 
 			evar=sys_argv[3].strip()
 
-			if set_evar_BootNext(SetFwEnvVarExW,evar):
+			if set_evar_BootNext(WUEFI_client,evar):
 				print(f"new BootNext: {evar}")
 				sys_exit(0)
 
 			print("FAILED")
 			sys_exit(1)
-
 
 		if arg_action in (
 				_BOOT_ORDER_ADD_FIRST,
@@ -623,7 +647,7 @@ if __name__=="__main__":
 
 			evar=sys_argv[3].strip()
 
-			boot_order=get_evar_BootOrder(GetFwEnVarW)
+			boot_order=get_evar_BootOrder(WUEFI_client)
 
 			if arg_action==_BOOT_ORDER_REMOVE:
 
@@ -631,7 +655,7 @@ if __name__=="__main__":
 
 					boot_order.remove(evar)
 
-					if set_evar_BootOrder(SetFwEnvVarExW,boot_order):
+					if set_evar_BootOrder(WUEFI_client,boot_order):
 						print("NEW BootOrder:",boot_order)
 						sys_exit(0)
 
@@ -645,7 +669,11 @@ if __name__=="__main__":
 
 				boot_order.append(evar)
 
-				if set_evar_BootOrder(SetFwEnvVarExW,boot_order,debut=True):
+				if set_evar_BootOrder(
+						WUEFI_client,
+						boot_order,
+						debut=True
+					):
 					print("NEW BootOrder:",boot_order)
 					sys_exit(0)
 
@@ -662,7 +690,10 @@ if __name__=="__main__":
 
 				boot_order_new.extend(boot_order)
 	
-				if set_evar_BootOrder(SetFwEnvVarExW,boot_order_new):
+				if set_evar_BootOrder(
+						WUEFI_client,
+						boot_order_new
+					):
 					print("NEW BootOrder:",boot_order_new)
 					sys_exit(0)
 
