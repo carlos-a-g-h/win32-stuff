@@ -1,6 +1,21 @@
 #!/usr/bin/python3
 
-# OK
+# NOTE:
+# ASN1CRYPTO is used only for the evi variables related to the certificates
+# specifically
+
+# Dependencies (python 3.9.5):
+# asn1crypto==1.5.1
+
+# Dependencies (python 3.14):
+# asn1crypto==1.5.1
+
+
+from uuid import UUID
+from typing import Optional,Union
+
+from asn1crypto import x509 as asn1c_x509
+from asn1crypto.x509 import Certificate as x509_Certificate
 
 from WUEFI_symbols import (
 
@@ -27,10 +42,6 @@ from WUtils import (
 	is_uint64,
 	is_guid
 )
-
-from uuid import UUID
-
-from typing import Optional,Union
 
 ###############################################################################
 
@@ -1271,6 +1282,196 @@ def parse_efi_EFI_LOAD_OPTION(
 
 	return data_ok
 
+# EFI_SIGNATURE_LIST and EFI_SIGNATURE_DATA binary blobs
+
+def parse_efi_EFI_SIGNATURE_DATA(
+		data:bytes,
+		debug:bool=False
+	)->Optional[tuple[str,bytes]]:
+
+	signature_size=len(data)
+
+	# FIELD:
+	# SignatureOwner
+	# EFI_GUID
+	# 16 bytes
+
+	offset=0
+	readmax=16
+
+	signature_owner:Optional[None]=None
+
+	try:
+		tmp=UUID(
+			bytes_le=data[offset:offset+readmax]
+		)
+		signature_owner=str(tmp)
+
+	except Exception as exc:
+
+		if debug:
+			raise exc
+
+		print(exc)
+		return None
+
+	offset=offset+readmax
+
+	# FIELD:
+	# SignatureData
+	# Blob
+	# ?? bytes
+
+	readmax=signature_size-readmax
+
+	cert:x509_Certificate=x509_Certificate.load(data[offset:offset+readmax])
+
+	return (
+		signature_owner,
+		cert
+	)
+
+def parse_efi_EFI_SIGNATURE_LIST(
+		data:bytes,
+		debug:bool=False
+	)->Optional[bytes]:
+
+	# https://uefi.org/specs/UEFI/2.10/32_Secure_Boot_and_Driver_Signing.html#efi-signature-data
+
+	# FIELD:
+	# SignatureType
+	# EFI_GUID
+	# 16 bytes
+
+	offset=0
+	readmax=16
+	if len(data[offset:])<readmax:
+		return None
+
+	signature_type:Optional[None]=None
+
+	if data[offset:offset+readmax]==b""
+
+	try:
+		tmp=UUID(
+			bytes_le=data[offset:offset+readmax]
+		)
+		signature_type=str(tmp)
+
+	except Exception as exc:
+
+		if debug:
+			raise exc
+
+		print(exc)
+		return None
+
+	offset=offset+readmax
+
+	# FIELD:
+	# SignatureListType
+	# UINT32
+	# 4 bytes
+
+	readmax=4
+	if len(data[offset:])<readmax:
+		return None
+
+	signature_list_size=int.from_bytes(
+		data[offset:offset+readmax],
+		byteorder="little"
+	)
+
+	offset=offset+readmax
+
+	# FIELD:
+	# SignatureHeaderSize
+	# UINT32
+	# 4 bytes
+
+	readmax=4
+	if len(data[offset:])<readmax:
+		return None
+
+	signature_header_size=int.from_bytes(
+		data[offset:offset+readmax],
+		byteorder="little"
+	)
+
+	offset=offset+readmax
+
+	# FIELD:
+	# SignatureSize
+	# UINT32
+	# 4 bytes
+
+	readmax=4
+	if len(data[offset:])<readmax:
+		return None
+
+	signature_size=int.from_bytes(
+		data[offset:offset+readmax],
+		byteorder="little"
+	)
+
+	offset=offset+readmax
+
+	# FIELD:
+	# SignatureHeader
+	# UINT32
+	# ?? bytes
+
+	readmax=signature_header_size
+	if len(data[offset:])<readmax:
+		return None
+
+	signature_header=data[offset:offset+readmax]
+
+	offset=offset+readmax
+
+	# Data before the EFI_SIGNATURE_DATA blobs
+
+	result={
+		"sign_type":signature_type,
+		"sign_list_size":signature_list_size,
+		"sign_header_size":signature_header_size,
+		"sign_size":signature_size,
+		"sign_header":signature_header,
+		"_sign_list_off":offset,
+	}
+
+	signatures_list=[]
+
+	tmp1=signature_list_size-28-signature_header_size
+	qtty=tmp1/signature_size
+
+	idx=0
+
+	while idx<qtty:
+
+		if len(data[offset:])<signature_size:
+			print("ERROR! SIZE!")
+			break
+
+		signatures_list.append(
+			parse_efi_EFI_SIGNATURE_DATA(
+				data[offset:offset+signature_size]
+			)
+		)
+		if signatures_list[-1] is None:
+			print("ERROR!")
+			break
+
+		idx=idx+1
+		if idx==qtty:
+			break
+
+		offset=offset+signature_size
+
+	result.update({"sign_list":signatures_list})
+
+	return result
+
 ###############################################################################
 
 # Serializers
@@ -1691,3 +1892,6 @@ def build_efi_elo_fpl_node_Media_FilePath(
 	return payload
 
 # TODO: Add more nodes
+
+###############################################################################
+

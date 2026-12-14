@@ -10,7 +10,7 @@ from ctypes import (
 	wintypes
 )
 
-from typing import Callable,Optional,Union
+from typing import Callable,Optional
 
 from WUEFI_symbols import (
 	_KERNEL32,

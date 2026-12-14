@@ -34,6 +34,8 @@ from WUEFI_symbols import (
 	_ELO_ATTR_CATEGORY_BOOT,
 	_ELO_NODE_END,
 
+	_EFI_IMG_SEC_DB_GUID,
+
 	# _EFI_GLOBALVAR,
 	# _EFI_VAR_NON_VOLATILE,
 	# _EFI_VAR_BOOTSERVICE_ACCESS,
@@ -509,6 +511,97 @@ def set_evar_BootNNNN(
 
 	return ok
 
+###############################################################################
+
+# Other EFI variales outside the BootNNNN scheme
+
+def get_evar_SecureBoot(
+		kernel32:WinDLL,
+		raw_only:bool=False,
+		bool_only:bool=False,
+		debug:bool=False
+	)->Union[bool,int,Optional[bytes],Optional[bytearray]]:
+
+	# Get the SecureBoot EFI variable
+
+	# By default you get it as an integer, with zero meaning secure boot is
+	# inactive and 1 meaning that it is active
+
+	data:Optional[bytes]=read_efi_variable(
+		kernel32,"SecureBoot",
+		debug=debug
+	)
+	if data is None:
+		return None
+
+	if raw_only:
+		return data
+
+	data_ok=int.from_bytes(data,byteorder="little")
+
+	if bool_only:
+
+		if data_ok==0:
+			return False
+		if data_ok==1:
+			return True
+
+		return None
+
+	return data_ok
+
+def get_evar_SetupMode(
+		kernel32:WinDLL,
+		raw_only:bool=False,
+		bool_only:bool=False,
+		debug:bool=False
+	)->Union[bool,int,Optional[bytes],Optional[bytearray]]:
+
+	# Get the SetupMode EFI variable
+
+	# SetupMode indicates wether the firmware requires authentication for making
+	# changes in other variables such as PK, KEK, db, and dbx
+
+	data:Optional[bytes]=read_efi_variable(
+		kernel32,"SetupMode",
+		debug=debug
+	)
+	if data is None:
+		return None
+
+	if raw_only:
+		return data
+
+	data_ok=int.from_bytes(data,byteorder="little")
+
+	if bool_only:
+
+		if data_ok==0:
+			return False
+		if data_ok==1:
+			return True
+
+		return None
+
+	return data_ok
+
+def get_evar_DB(
+		kernel32:Optional[WinDLL],
+		debug:bool=False,
+	)->Union[Optional[bytes],Optional[bytearray]]:
+
+	data:Optional[bytes]=read_efi_variable(
+		kernel32,"db",
+		efiguid=_EFI_IMG_SEC_DB_GUID,
+		# efiguid="{D719B2CB-3D3A-4596-A3BC-DAD00E67656F}",
+		debug=debug
+	)
+	if data is None:
+		return None
+
+	return data
+
+
 if __name__=="__main__":
 
 	# Some tests
@@ -521,6 +614,9 @@ if __name__=="__main__":
 		env_gain_extra_priv
 	)
 	from WUEFI_ctypes import init_kernel32,get_fwtype
+
+	from WUEFI_serde import parse_efi_EFI_SIGNATURE_LIST
+
 	# from WUEFI_ctypes import (
 	# 	init_kernel32,
 	# 	import_GetFwType,
@@ -594,7 +690,7 @@ if __name__=="__main__":
 
 		if evar=="BootCurrent":
 			print(
-				"BootCurrent:",
+				f"{evar}:",
 				get_evar_BootCurrent(
 					WUEFI_client,
 					return_content=True
@@ -604,14 +700,14 @@ if __name__=="__main__":
 
 		if evar=="BootNext":
 			print(
-				"BootNext:",
+				f"{evar}:",
 				get_evar_BootNext(WUEFI_client)
 			)
 			sys_exit(0)
 
 		if evar=="BootOrder":
 			print(
-				"BootOrder:",
+				f"{evar}:",
 				get_evar_BootOrder(WUEFI_client)
 			)
 			sys_exit(0)
@@ -621,6 +717,35 @@ if __name__=="__main__":
 				f"{evar}:",
 				get_evar_BootNNNN(WUEFI_client,evar)
 			)
+			sys_exit(0)
+
+		if evar=="SetupMode":
+			print(
+				f"{evar}:",
+				get_evar_SetupMode(WUEFI_client,bool_only=True)
+			)
+			sys_exit(0)
+
+		if evar=="SecureBoot":
+			print(
+				f"{evar}:",
+				get_evar_SecureBoot(WUEFI_client,bool_only=True)
+			)
+			sys_exit(0)
+
+		if evar=="db":
+
+			data=get_evar_DB(WUEFI_client)
+
+			print(
+				f"{evar}:",
+				parse_efi_EFI_SIGNATURE_LIST(data)
+			)
+			sys_exit(0)
+
+		data=read_efi_variable(WUEFI_client,evar)
+
+		print(f"RAW VALUE:{evar}:",data)
 
 		sys_exit(0)
 
